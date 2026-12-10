@@ -216,8 +216,10 @@ def make_metric(label):
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, client):
+    def __init__(self, client, embed=None):
         super().__init__()
+        # embed: hosting by the workbench (rcstudio/workbench_module.py); None = standalone.
+        self._embed = dict(embed) if embed else None
         self.client = client
         self.current_run = None
         self._run_picked_by_user = False
@@ -227,11 +229,15 @@ class MainWindow(QMainWindow):
         self.latest_sessions = []
         self.import_worker = None
         self.settings = QSettings("RCStudio", "Desktop")
-        mode = self.settings.value("theme", "light")
+        mode = (self._embed or {}).get("theme") or self.settings.value("theme", "light")
         self.theme = mode if mode in PALETTE else "light"
         self.setWindowTitle("RC Studio · Reservoir Computing Research")
-        self.setMinimumSize(1050, 680)
-        self.resize(1360, 840)
+        if self._embed:
+            self.setWindowFlags(Qt.WindowType.Widget)
+            self.setObjectName("rc_workbench")
+        else:
+            self.setMinimumSize(1050, 680)
+            self.resize(1360, 840)
         self._build()
         self._set_theme(self.theme)
         self._refresh_datasets()
@@ -279,18 +285,11 @@ class MainWindow(QMainWindow):
         self.learning_button.clicked.connect(self._open_courses)
         top_lay.addWidget(self.learning_button)
         outer.addWidget(top)
+        if self._embed:
+            top.hide()            # the workbench top bar carries brand, pages, theme and help
 
         main = QSplitter(Qt.Orientation.Horizontal)
         main.setChildrenCollapsible(False)
-        sidebar = self.sidebar = QScrollArea()
-        sidebar.setWidgetResizable(True)
-        sidebar.setMinimumWidth(338)
-        sidebar.setMaximumWidth(440)
-        controls_widget = QWidget()
-        controls = QVBoxLayout(controls_widget)
-        controls.setContentsMargins(17, 15, 10, 16)
-        controls.setSpacing(13)
-
         picker = _help_anchor(QGroupBox("研究项目"), 'rc.project')
         picker_box = QVBoxLayout(picker)
         self.project_box = _help_anchor(QComboBox(), 'rc.project')
@@ -300,19 +299,16 @@ class MainWindow(QMainWindow):
         picker_box.addWidget(self.project_box)
         self.project_caption = make_caption("单变量信号建模 · NumPy/SciPy ESN")
         picker_box.addWidget(self.project_caption)
-        controls.addWidget(picker)
 
         self.dataset_stack = QStackedWidget()
         self.dataset_stack.addWidget(self._generic_dataset_panel())
         self.dataset_stack.addWidget(self._ebrush_panel())
-        controls.addWidget(self.dataset_stack)
 
         diagram = _help_anchor(QGroupBox("计算流程 · 单一储备池"), 'rc.topology')
         diagram_lay = QVBoxLayout(diagram)
         self.topology = TopologyCanvas()
         diagram_lay.addWidget(self.topology)
         diagram_lay.addWidget(make_caption("节点仅作排版示意；实际递归连接由模型权重矩阵定义。"))
-        controls.addWidget(diagram)
 
         configuration = _help_anchor(QGroupBox("模型参数"), 'rc.parameters')
         form = QFormLayout(configuration)
@@ -339,9 +335,7 @@ class MainWindow(QMainWindow):
             form.addRow(label, field)
             self.fields[key] = field
         self.fields["units"].valueChanged.connect(self._update_topology)
-        controls.addWidget(configuration)
         self.horizon_caption = make_caption("预测步长单位：数据采样点（非毫秒）")
-        controls.addWidget(self.horizon_caption)
 
         action_row = QHBoxLayout()
         self.run_button = _help_anchor(QPushButton("▶  启动训练"), 'rc.run')
@@ -352,14 +346,55 @@ class MainWindow(QMainWindow):
         self.stop_button.setObjectName("Danger")
         self.stop_button.clicked.connect(self._stop)
         action_row.addWidget(self.stop_button)
-        controls.addLayout(action_row)
         self.load_button = _help_anchor(QPushButton("载入所选实验参数"), 'rc.load')
         self.load_button.clicked.connect(self._load_config)
-        controls.addWidget(self.load_button)
-        controls.addWidget(make_caption("计算服务：127.0.0.1:8766 · RC Studio 独占\n设备、相机、标定由 E-Brush Studio 独立负责。"))
-        controls.addStretch()
-        sidebar.setWidget(controls_widget)
-        main.addWidget(sidebar)
+        service_caption = make_caption("计算服务：127.0.0.1:8766 · RC Studio 独占\n设备、相机、标定由 E-Brush Studio 独立负责。")
+
+        if self._embed:
+            # Hosted: the groups become 收纳栏 sections; run / stop stay pinned at the bottom.
+            panel = self.sidebar = self._embed["panel"]
+            for box in (picker, diagram, configuration,
+                        *(self.dataset_stack.widget(i) for i in range(self.dataset_stack.count()))):
+                box.setTitle("")
+                box.setFlat(True)
+            params = QWidget()
+            params_lay = QVBoxLayout(params)
+            params_lay.setContentsMargins(0, 0, 0, 0)
+            params_lay.addWidget(configuration)
+            params_lay.addWidget(self.horizon_caption)
+            panel.add_section("project", "研究项目", "clipboard", picker)
+            panel.add_section("data", "数据来源", "database", self.dataset_stack)
+            panel.add_section("params", "模型参数", "sliders", params)
+            panel.add_section("topology", "计算流程", "reservoir", diagram, expanded=False)
+            footer = QWidget()
+            footer_lay = QVBoxLayout(footer)
+            footer_lay.setContentsMargins(0, 0, 0, 0)
+            footer_lay.setSpacing(8)
+            footer_lay.addLayout(action_row)
+            footer_lay.addWidget(self.load_button)
+            footer_lay.addWidget(service_caption)
+            panel.set_footer(footer)
+            main.addWidget(panel)
+        else:
+            sidebar = self.sidebar = QScrollArea()
+            sidebar.setWidgetResizable(True)
+            sidebar.setMinimumWidth(338)
+            sidebar.setMaximumWidth(440)
+            controls_widget = QWidget()
+            controls = QVBoxLayout(controls_widget)
+            controls.setContentsMargins(17, 15, 10, 16)
+            controls.setSpacing(13)
+            controls.addWidget(picker)
+            controls.addWidget(self.dataset_stack)
+            controls.addWidget(diagram)
+            controls.addWidget(configuration)
+            controls.addWidget(self.horizon_caption)
+            controls.addLayout(action_row)
+            controls.addWidget(self.load_button)
+            controls.addWidget(service_caption)
+            controls.addStretch()
+            sidebar.setWidget(controls_widget)
+            main.addWidget(sidebar)
 
         right = QWidget()
         right_box = QVBoxLayout(right)
@@ -501,8 +536,9 @@ class MainWindow(QMainWindow):
 
     def _set_theme(self, theme):
         self.theme = theme
-        QApplication.instance().setStyleSheet(stylesheet(theme))
-        self.settings.setValue("theme", theme)
+        if not self._embed:          # hosted: the workbench owns the application style sheet
+            QApplication.instance().setStyleSheet(stylesheet(theme))
+            self.settings.setValue("theme", theme)
         self.theme_button.setText("☾ 深色模式" if theme == "light" else "☼ 浅色模式")
         self.topology.theme = theme
         self.topology.update()
@@ -514,8 +550,39 @@ class MainWindow(QMainWindow):
             self._draw(self.current_run)
         if hasattr(self, "lab"):
             self.lab.set_theme(theme)
+            if self._embed and hasattr(self.lab, "set_skin"):
+                self.lab.set_skin(self._embed.get("skin"))
         if hasattr(self, "learning"):
             self.learning.set_theme(theme)
+
+    # ---- hosting hooks (workbench_module.py); inert when standalone ----
+    def apply_hosted_theme(self, theme, skin=None):
+        if self._embed is not None:
+            self._embed["skin"] = skin
+        self._set_theme(theme if theme in PALETTE else "light")
+
+    def menuBar(self):
+        if self._embed:
+            # Hidden help menu keeps F1 / Ctrl+Shift+H inactive here; the workbench routes help.
+            bar = getattr(self, "_hidden_menu_bar", None)
+            if bar is None:
+                from PySide6.QtWidgets import QMenuBar
+                bar = self._hidden_menu_bar = QMenuBar(self)
+                bar.hide()
+            return bar
+        return super().menuBar()
+
+    def show_latest_model(self):
+        """Replay the newest finished run in the lab; False when there is none."""
+        rows = [r for r in self.client.runs(60) if r.get("status") == "finished"]
+        if not rows:
+            return False
+        self.current_run = rows[0]["id"]
+        self.last_plotted = None
+        self._run_picked_by_user = True
+        self._show_selected()
+        self.tabs.setCurrentWidget(self.lab)
+        return True
 
     def _set_shell_mode(self, mode):
         """'learn' shows only the lab; 'workbench' shows data, parameters, metrics and history."""
@@ -529,6 +596,8 @@ class MainWindow(QMainWindow):
             self.tabs.setCurrentWidget(self.lab)
         self.learn_mode_button.setChecked(learn)
         self.work_mode_button.setChecked(not learn)
+        if self._embed and self._embed.get("on_mode"):
+            self._embed["on_mode"](self.shell_mode)
 
     def _open_courses(self):
         # Each course step reveals its own target: lab steps keep the lab in view, workbench
@@ -618,8 +687,15 @@ class MainWindow(QMainWindow):
                                                "EBrush files (*.brlog *.csv *.zip *.json)")
         if not name:
             return
+        self.import_ebrush_path(name)
+
+    def import_ebrush_path(self, name):
+        """Offline import of a capture or handoff manifest (checks size and SHA-256 itself)."""
         if self.import_worker and self.import_worker.isRunning():
-            return
+            self._notify("上一次导入还在进行，请稍候。")
+            return False
+        if self.project_box.currentData() != PROJECT_ID:
+            self.project_box.setCurrentIndex(1)
         self.import_ebrush_button.setEnabled(False)
         self._notify("正在离线校验与解析 E-Brush 数据；不会操作设备。")
         self.import_worker = ImportWorker(self.client.workspace, name, self)
@@ -627,6 +703,7 @@ class MainWindow(QMainWindow):
         self.import_worker.failed.connect(self._import_failed)
         self.import_worker.finished.connect(lambda: self.import_ebrush_button.setEnabled(True))
         self.import_worker.start()
+        return True
 
     def _import_finished(self, result):
         self._refresh_sessions()
@@ -852,11 +929,18 @@ class MainWindow(QMainWindow):
             self.connection.setText("● RC 服务连接异常")
             self._notify(str(exc))
 
-    def closeEvent(self, event):
+    def shutdown(self):
+        if getattr(self, "_shut_down", False):
+            return
+        self._shut_down = True
+        self.timer.stop()
         if hasattr(self, "learning"):
             self.learning.shutdown()
         if hasattr(self, "lab"):
             self.lab.shutdown()
+
+    def closeEvent(self, event):
+        self.shutdown()
         super().closeEvent(event)
 
 

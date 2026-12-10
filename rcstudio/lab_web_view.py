@@ -92,6 +92,8 @@ class LabWebPanel(QWidget):
             return
         queued, self._queued_js = self._queued_js, []
         self.view.page().runJavaScript(js_call("setTheme", self.theme))
+        if getattr(self, "skin", None):
+            self.view.page().runJavaScript(js_call("setSkin", self.skin))
         for code in queued:
             self.view.page().runJavaScript(code)
 
@@ -115,6 +117,12 @@ class LabWebPanel(QWidget):
             self._load_segment(str(message.get("key", "")))
 
     # ---- public surface ------------------------------------------------
+    def set_skin(self, skin):
+        """CSS colour variables that override the page's neutrals (None restores them)."""
+        self.skin = dict(skin) if skin else None
+        if self._ready:
+            self._js("setSkin", self.skin)
+
     def set_theme(self, theme):
         self.theme = theme if theme in ("light", "dark") else "light"
         self._js("setTheme", self.theme)
