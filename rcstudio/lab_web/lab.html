@@ -1237,8 +1237,14 @@ function drawStatic(dpr) {
 
 let hoverT = -1;
 function drawTracks() {
-  const cv = $("tracks"), { c, w, h, dpr } = fit(cv);
-  if (w !== TL.w) { layoutTracks(); return drawTracks(); }
+  const cv = $("tracks"); let f = fit(cv);
+  // Re-layout at most once and then draw. (The old `return drawTracks()` recursed
+  // forever whenever TL.w could not converge with the canvas width — e.g. before the
+  // hosted panel is laid out, Math.max(200, …) pins TL.w above the tiny fit width —
+  // which threw "Maximum call stack size exceeded" and killed the rAF loop, leaving
+  // the pond canvas frozen at its initial buffer size.)
+  if (f.w !== TL.w) { layoutTracks(); f = fit(cv); }
+  const { c, w, h, dpr } = f;
   if (staticDirty) { drawStatic(dpr); staticDirty = false; }
   c.clearRect(0, 0, w, h);
   c.drawImage(staticCv, 0, 0, TL.w, TL.h);
