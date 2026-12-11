@@ -171,6 +171,10 @@ input[type=range]::-moz-range-thumb{width:14px; height:14px; border-radius:50%; 
   .story .body{padding-top:14px}
   .story h1{font-size:22px; margin-bottom:6px}
 }
+/* embedded in the workbench: clamp the pool so the reservoir is centered &
+   fully visible in the (often wide-and-short) hosted panel, not clipped. */
+body[data-embedded] .stage{ min-height:0; height:min(48vh, 360px) }
+body[data-embedded] #pond{ min-height:0 }
 </style>
 </head>
 <body>
@@ -1433,6 +1437,7 @@ window.RCLab = {
 const q = new URLSearchParams(location.search);
 if (q.get("theme")) document.documentElement.dataset.theme = q.get("theme") === "dark" ? "dark" : "light";
 S.embedded = q.get("embedded") === "1";
+if (S.embedded) document.body.setAttribute("data-embedded", "1");
 readColors(); renderSpeed(); goto(0);
 requestAnimationFrame(frame);
 host("ready");
