@@ -1375,8 +1375,8 @@ function frame(now) {
   if (dirty && D) { dirty = false; drawPond(); drawTracks(); updateSum(false); }
   requestAnimationFrame(frame);
 }
-new ResizeObserver(() => { layoutTracks(); drawMini(); }).observe($("stage"));
-window.addEventListener("resize", () => { layoutTracks(); drawMini(); });
+new ResizeObserver(() => { layoutTracks(); drawMini(); dirty = true; }).observe($("stage"));
+window.addEventListener("resize", () => { layoutTracks(); drawMini(); dirty = true; });
 if (window.matchMedia) matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { readColors(); dirty = staticDirty = true; renderRail(); renderLegend(); drawMini(); });
 
 /* ---------- host API (Qt wrapper or tests) ---------- */
